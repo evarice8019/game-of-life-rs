@@ -1,4 +1,6 @@
-use rand::{Rng, RngExt};
+use clap::{Parser, ValueEnum};
+
+use rand::RngExt;
 use std::fmt;
 use std::{
     fmt::Write as _,
@@ -6,6 +8,31 @@ use std::{
     thread,
     time::Duration,
 };
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum Mode {
+    Empty,
+    Random,
+    Block,
+    Blinker,
+    Glider,
+}
+
+#[derive(Parser, Debug)]
+#[command(version, about, long_about = None)]
+struct Args {
+    width: usize,
+    height: usize,
+
+    #[arg(value_enum, default_value_t = Mode::Empty)]
+    mode: Mode,
+
+    #[arg(short, long, default_value_t = 0.5)]
+    probability: f64,
+
+    #[arg(short, long, default_value_t = 100)]
+    generations: usize,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum CellState {
@@ -62,10 +89,6 @@ impl Grid {
             width,
             height,
         })
-    }
-
-    pub fn get_cells(&self) -> &[CellState] {
-        &self.cells
     }
 
     pub fn validate_size(
@@ -233,8 +256,15 @@ impl fmt::Display for Grid {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("Hello, world!");
 
-    // let mut grid = Grid::blinker(21, 21)?;
-    let mut grid = Grid::random(21, 21, 0.5)?;
+    let args = Args::parse();
+
+    let mut grid = match args.mode {
+        Mode::Empty => Grid::new(args.width, args.height)?,
+        Mode::Random => Grid::random(args.width, args.height, args.probability)?,
+        Mode::Block => Grid::block(args.width, args.height)?,
+        Mode::Blinker => Grid::blinker(args.width, args.height)?,
+        Mode::Glider => Grid::glider(args.width, args.height)?,
+    };
 
     let mut frame = String::new();
 
@@ -243,7 +273,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // clear screen
     write!(out, "\x1B[2J")?;
 
-    for i in 0..100 {
+    for i in 0..args.generations {
         frame.clear();
         frame.push_str("\x1B[H");
         writeln!(frame, "Generation {i}")?;
@@ -266,7 +296,7 @@ mod tests {
     fn empty_grid() {
         let grid = Grid::new(101, 101).unwrap();
 
-        assert!(grid.get_cells().iter().all(|&c| c == CellState::Dead));
+        assert!(grid.cells.iter().all(|&c| c == CellState::Dead));
     }
 
     #[test]
