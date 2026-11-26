@@ -91,7 +91,7 @@ impl Grid {
         })
     }
 
-    pub fn validate_size(
+    fn validate_size(
         actual_width: usize,
         actual_height: usize,
         min_width: usize,
@@ -109,9 +109,11 @@ impl Grid {
 
     fn random(width: usize, height: usize, probability: f64) -> Result<Grid, GridError> {
         Grid::validate_size(width, height, 1, 1)?;
-        if probability < 0.0 || probability > 1.0 {
+
+        if !probability.is_finite() || !(0.0..=1.0).contains(&probability) {
             return Err(GridError::InvalidProbability(probability));
         }
+
         let size = width.checked_mul(height).ok_or(GridError::SizeOverflow)?;
         let mut rng = rand::rng();
 
@@ -195,20 +197,9 @@ impl Grid {
 
     fn next_state(curr_state: CellState, neighbours: usize) -> CellState {
         match curr_state {
-            CellState::Alive => {
-                if neighbours < 2 || neighbours > 3 {
-                    CellState::Dead
-                } else {
-                    CellState::Alive
-                }
-            }
-            CellState::Dead => {
-                if neighbours == 3 {
-                    CellState::Alive
-                } else {
-                    CellState::Dead
-                }
-            }
+            CellState::Alive if (2..=3).contains(&neighbours) => CellState::Alive,
+            CellState::Dead if neighbours == 3 => CellState::Alive,
+            _ => CellState::Dead,
         }
     }
 
@@ -254,8 +245,6 @@ impl fmt::Display for Grid {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    println!("Hello, world!");
-
     let args = Args::parse();
 
     let mut grid = match args.mode {
