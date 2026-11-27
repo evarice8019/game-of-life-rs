@@ -1,7 +1,8 @@
-use clap::{Parser, ValueEnum};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 
 use rand::RngExt;
 use std::fmt;
+use std::ops::{Index, IndexMut};
 use std::{
     fmt::Write as _,
     io::{self, Write},
@@ -9,29 +10,68 @@ use std::{
     time::Duration,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[derive(Args, Debug)]
+struct GridArgs {
+    /// Grid width
+    #[arg(default_value_t = 25)]
+    width: usize,
+    /// Grid height
+    #[arg(default_value_t = 25)]
+    height: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum BlockPosition {
+    Center,
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+#[derive(Subcommand, Debug)]
 enum Mode {
-    Empty,
-    Random,
-    Block,
-    Blinker,
-    Glider,
+    /// Start with no Alive cells
+    Empty(GridArgs),
+
+    /// Start with random cell arrangement
+    Random {
+        #[command(flatten)]
+        grid: GridArgs,
+
+        #[arg(short, long, default_value_t = 0.5)]
+        probability: f64,
+    },
+
+    /// Start with a Block
+    Block {
+        #[command(flatten)]
+        grid: GridArgs,
+
+        #[arg(short, long, value_enum, default_value_t = BlockPosition::Center)]
+        position: BlockPosition,
+    },
+
+    /// Start with a Blinker
+    Blinker(GridArgs),
+
+    /// Start with a Glider
+    Glider(GridArgs),
 }
 
 #[derive(Parser, Debug)]
 #[command(version, about, long_about = None)]
-struct Args {
-    width: usize,
-    height: usize,
-
-    #[arg(value_enum, default_value_t = Mode::Empty)]
+struct Cli {
+    #[command(subcommand)]
     mode: Mode,
 
-    #[arg(short, long, default_value_t = 0.5)]
-    probability: f64,
-
+    /// Number of generations to simulate
     #[arg(short, long, default_value_t = 100)]
     generations: usize,
+
+    /// Step duration
+    #[arg(short, long, default_value_t = 100)]
+    duration: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,6 +119,24 @@ struct Grid {
     height: usize,
 }
 
+impl Index<(usize, usize)> for Grid {
+    type Output = CellState;
+
+    fn index(&self, (x, y): (usize, usize)) -> &Self::Output {
+        if x >= self.width || y >= self.height {
+            &CellState::Dead
+        } else {
+            &self.cells[x + y * self.width]
+        }
+    }
+}
+
+impl IndexMut<(usize, usize)> for Grid {
+    fn index_mut(&mut self, (x, y): (usize, usize)) -> &mut Self::Output {
+        &mut self.cells[x + y * self.width]
+    }
+}
+
 impl Grid {
     fn new(width: usize, height: usize) -> Result<Grid, GridError> {
         Grid::validate_size(width, height, 1, 1)?;
@@ -114,40 +172,37 @@ impl Grid {
             return Err(GridError::InvalidProbability(probability));
         }
 
-        let size = width.checked_mul(height).ok_or(GridError::SizeOverflow)?;
         let mut rng = rand::rng();
+        let mut grid = Grid::new(width, height)?;
 
-        Ok(Grid {
-            cells: {
-                (0..size)
-                    .map(|_| {
-                        if rng.random_bool(probability) {
-                            CellState::Alive
-                        } else {
-                            CellState::Dead
-                        }
-                    })
-                    .collect()
-            },
-            width,
-            height,
-        })
+        for cell in &mut grid.cells {
+            if rng.random_bool(probability) {
+                *cell = CellState::Alive;
+            }
+        }
+
+        Ok(grid)
     }
 
-    fn block(width: usize, height: usize) -> Result<Grid, GridError> {
+    fn block(width: usize, height: usize, position: BlockPosition) -> Result<Grid, GridError> {
         Grid::validate_size(width, height, 2, 2)?;
 
         let mut grid = Grid::new(width, height)?;
 
-        let x1 = width / 2;
-        let y1 = height / 2;
-        let x0 = x1 - 1;
-        let y0 = y1 - 1;
+        let (x0, y0) = match position {
+            BlockPosition::Center => (width / 2, height / 2),
+            BlockPosition::TopLeft => (1, 1),
+            BlockPosition::TopRight => (width - 1, 1),
+            BlockPosition::BottomLeft => (1, height - 1),
+            BlockPosition::BottomRight => (width - 1, height - 1),
+        };
 
-        grid.set_cell(CellState::Alive, x0, y0);
-        grid.set_cell(CellState::Alive, x1, y0);
-        grid.set_cell(CellState::Alive, x1, y1);
-        grid.set_cell(CellState::Alive, x0, y1);
+        let (x1, y1) = (x0 - 1, y0 - 1);
+
+        grid[(x0, y0)] = CellState::Alive;
+        grid[(x1, y0)] = CellState::Alive;
+        grid[(x1, y1)] = CellState::Alive;
+        grid[(x0, y1)] = CellState::Alive;
 
         Ok(grid)
     }
@@ -159,9 +214,9 @@ impl Grid {
         let mid_y = height / 2;
         let mut grid = Grid::new(width, height)?;
 
-        grid.set_cell(CellState::Alive, mid_x - 1, mid_y);
-        grid.set_cell(CellState::Alive, mid_x, mid_y);
-        grid.set_cell(CellState::Alive, mid_x + 1, mid_y);
+        grid[(mid_x - 1, mid_y)] = CellState::Alive;
+        grid[(mid_x, mid_y)] = CellState::Alive;
+        grid[(mid_x + 1, mid_y)] = CellState::Alive;
 
         Ok(grid)
     }
@@ -173,26 +228,13 @@ impl Grid {
         let mid_y = height / 2;
         let mut grid = Grid::new(width, height)?;
 
-        grid.set_cell(CellState::Alive, mid_x - 1, mid_y);
-        grid.set_cell(CellState::Alive, mid_x, mid_y + 1);
-        grid.set_cell(CellState::Alive, mid_x + 1, mid_y - 1);
-        grid.set_cell(CellState::Alive, mid_x + 1, mid_y);
-        grid.set_cell(CellState::Alive, mid_x + 1, mid_y + 1);
+        grid[(mid_x - 1, mid_y)] = CellState::Alive;
+        grid[(mid_x, mid_y + 1)] = CellState::Alive;
+        grid[(mid_x + 1, mid_y - 1)] = CellState::Alive;
+        grid[(mid_x + 1, mid_y)] = CellState::Alive;
+        grid[(mid_x + 1, mid_y + 1)] = CellState::Alive;
 
         Ok(grid)
-    }
-
-    fn set_cell(&mut self, state: CellState, i: usize, j: usize) {
-        self.cells[i + j * self.width] = state;
-    }
-
-    fn get_cell(&self, i: usize, j: usize) -> CellState {
-        // if i or j are out of bounds, then treat it as a dead tile
-        if i >= self.width || j >= self.height {
-            return CellState::Dead;
-        }
-
-        self.cells[i + j * self.width]
     }
 
     fn next_state(curr_state: CellState, neighbours: usize) -> CellState {
@@ -203,11 +245,9 @@ impl Grid {
         }
     }
 
-    fn step(&mut self) {
-        let mut next_cells = self.cells.clone();
-
-        for i in 0..self.width {
-            for j in 0..self.height {
+    fn next_generation(&self, next: &mut Grid) {
+        for j in 0..self.height {
+            for i in 0..self.width {
                 let mut count = 0;
                 for (dx, dy) in NEIGHBOURS {
                     let (Some(x), Some(y)) = (i.checked_add_signed(dx), j.checked_add_signed(dy))
@@ -215,17 +255,14 @@ impl Grid {
                         continue;
                     };
 
-                    match self.get_cell(x, y) {
+                    match self[(x, y)] {
                         CellState::Alive => count += 1,
                         _ => {}
                     }
                 }
-                let index = i + j * self.width;
-                next_cells[index] = Grid::next_state(self.get_cell(i, j), count);
+                next[(i, j)] = Grid::next_state(self[(i, j)], count);
             }
         }
-
-        self.cells = next_cells;
     }
 }
 
@@ -244,35 +281,58 @@ impl fmt::Display for Grid {
     }
 }
 
+fn step(grid: &mut Grid, next_grid: &mut Grid) {
+    grid.next_generation(next_grid);
+    std::mem::swap(grid, next_grid);
+}
+
+struct Renderer<W: Write> {
+    frame: String,
+    out: W,
+}
+
+impl<W: Write> Renderer<W> {
+    fn new(mut out: W) -> io::Result<Self> {
+        // clear screen
+        write!(out, "\x1B[2J")?;
+        out.flush()?;
+        Ok(Self {
+            frame: String::new(),
+            out,
+        })
+    }
+
+    fn render(&mut self, generation: usize, grid: &Grid) -> io::Result<()> {
+        self.frame.clear();
+        self.frame.push_str("\x1B[H");
+        writeln!(self.frame, "Generation {generation}").unwrap();
+        write!(self.frame, "{grid}").unwrap();
+
+        self.out.write_all(self.frame.as_bytes())?;
+        self.out.flush()
+    }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let args = Args::parse();
+    let args = Cli::parse();
 
     let mut grid = match args.mode {
-        Mode::Empty => Grid::new(args.width, args.height)?,
-        Mode::Random => Grid::random(args.width, args.height, args.probability)?,
-        Mode::Block => Grid::block(args.width, args.height)?,
-        Mode::Blinker => Grid::blinker(args.width, args.height)?,
-        Mode::Glider => Grid::glider(args.width, args.height)?,
+        Mode::Empty(grid) => Grid::new(grid.width, grid.height)?,
+        Mode::Random { grid, probability } => Grid::random(grid.width, grid.height, probability)?,
+        Mode::Block { grid, position } => Grid::block(grid.width, grid.height, position)?,
+        Mode::Blinker(grid) => Grid::blinker(grid.width, grid.height)?,
+        Mode::Glider(grid) => Grid::glider(grid.width, grid.height)?,
     };
 
-    let mut frame = String::new();
+    let mut next_grid = grid.clone();
+    let mut renderer = Renderer::new(io::stdout().lock())?;
 
-    let mut out = io::stdout().lock();
+    renderer.render(0, &grid)?;
 
-    // clear screen
-    write!(out, "\x1B[2J")?;
-
-    for i in 0..args.generations {
-        frame.clear();
-        frame.push_str("\x1B[H");
-        writeln!(frame, "Generation {i}")?;
-        write!(frame, "{grid}")?;
-
-        out.write_all(frame.as_bytes())?;
-        out.flush()?;
-
-        grid.step();
-        thread::sleep(Duration::from_millis(100));
+    for i in 1..=args.generations {
+        renderer.render(i, &grid)?;
+        step(&mut grid, &mut next_grid);
+        thread::sleep(Duration::from_millis(args.duration));
     }
     Ok(())
 }
@@ -291,33 +351,34 @@ mod tests {
     #[test]
     fn blinker_blinks() {
         let mut actual = Grid::blinker(5, 5).unwrap();
+        let mut next_grid = actual.clone();
 
         let mut expected = Grid::new(5, 5).unwrap();
-        expected.set_cell(CellState::Alive, 1, 2);
-        expected.set_cell(CellState::Alive, 2, 2);
-        expected.set_cell(CellState::Alive, 3, 2);
+        expected[(1, 2)] = CellState::Alive;
+        expected[(2, 2)] = CellState::Alive;
+        expected[(3, 2)] = CellState::Alive;
         assert_eq!(expected, actual);
 
-        actual.step();
+        step(&mut actual, &mut next_grid);
         let mut expected = Grid::new(5, 5).unwrap();
-        expected.set_cell(CellState::Alive, 2, 1);
-        expected.set_cell(CellState::Alive, 2, 2);
-        expected.set_cell(CellState::Alive, 2, 3);
+        expected[(2, 1)] = CellState::Alive;
+        expected[(2, 2)] = CellState::Alive;
+        expected[(2, 3)] = CellState::Alive;
         assert_eq!(expected, actual);
 
-        actual.step();
+        step(&mut actual, &mut next_grid);
         let expected = Grid::blinker(5, 5).unwrap();
         assert_eq!(expected, actual);
     }
 
     #[test]
     fn block_blocks() {
-        let mut actual = Grid::block(6, 6).unwrap();
-
+        let mut actual = Grid::block(6, 6, BlockPosition::Center).unwrap();
+        let mut next_grid = actual.clone();
         let expected = actual.clone();
 
         for _ in 0..100 {
-            actual.step()
+            step(&mut actual, &mut next_grid);
         }
 
         assert_eq!(expected, actual);
@@ -326,50 +387,52 @@ mod tests {
     #[test]
     fn rectangular_grid() {
         let mut actual = Grid::new(7, 5).unwrap();
-        actual.set_cell(CellState::Alive, 2, 2);
-        actual.set_cell(CellState::Alive, 3, 2);
-        actual.set_cell(CellState::Alive, 4, 2);
+        let mut next_grid = actual.clone();
+        actual[(2, 2)] = CellState::Alive;
+        actual[(3, 2)] = CellState::Alive;
+        actual[(4, 2)] = CellState::Alive;
 
-        actual.step();
+        step(&mut actual, &mut next_grid);
 
         let mut expected = Grid::new(7, 5).unwrap();
-        expected.set_cell(CellState::Alive, 3, 1);
-        expected.set_cell(CellState::Alive, 3, 2);
-        expected.set_cell(CellState::Alive, 3, 3);
+        expected[(3, 1)] = CellState::Alive;
+        expected[(3, 2)] = CellState::Alive;
+        expected[(3, 3)] = CellState::Alive;
         assert_eq!(expected, actual);
 
-        actual.step();
+        step(&mut actual, &mut next_grid);
 
         let mut expected = Grid::new(7, 5).unwrap();
-        expected.set_cell(CellState::Alive, 2, 2);
-        expected.set_cell(CellState::Alive, 3, 2);
-        expected.set_cell(CellState::Alive, 4, 2);
+        expected[(2, 2)] = CellState::Alive;
+        expected[(3, 2)] = CellState::Alive;
+        expected[(4, 2)] = CellState::Alive;
         assert_eq!(expected, actual);
     }
 
     #[test]
     fn out_of_bounds_cells_are_dead() {
         let mut grid = Grid::new(5, 5).unwrap();
-        grid.set_cell(CellState::Alive, 0, 0);
+        grid[(0, 0)] = CellState::Alive;
 
-        assert_eq!(grid.get_cell(0, 0), CellState::Alive);
+        assert_eq!(grid[(0, 0)], CellState::Alive);
 
-        assert_eq!(grid.get_cell(5, 0), CellState::Dead);
-        assert_eq!(grid.get_cell(0, 5), CellState::Dead);
-        assert_eq!(grid.get_cell(5, 5), CellState::Dead);
+        assert_eq!(grid[(5, 0)], CellState::Dead);
+        assert_eq!(grid[(0, 5)], CellState::Dead);
+        assert_eq!(grid[(5, 5)], CellState::Dead);
     }
 
     #[test]
     fn blinker_at_the_edge() {
         let mut expected = Grid::new(5, 5).unwrap();
-        expected.set_cell(CellState::Alive, 1, 0);
-        expected.set_cell(CellState::Alive, 1, 1);
+        expected[(1, 0)] = CellState::Alive;
+        expected[(1, 1)] = CellState::Alive;
 
         let mut actual = Grid::new(5, 5).unwrap();
-        actual.set_cell(CellState::Alive, 0, 0);
-        actual.set_cell(CellState::Alive, 1, 0);
-        actual.set_cell(CellState::Alive, 2, 0);
-        actual.step();
+        let mut next_grid = actual.clone();
+        actual[(0, 0)] = CellState::Alive;
+        actual[(1, 0)] = CellState::Alive;
+        actual[(2, 0)] = CellState::Alive;
+        step(&mut actual, &mut next_grid);
 
         assert_eq!(expected, actual);
     }
