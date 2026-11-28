@@ -1,11 +1,10 @@
 use clap::{Args, Parser, Subcommand};
 
-use std::fmt;
-use std::path::PathBuf;
-
 use std::{
+    fmt,
     fmt::Write as _,
     io::{self, Write},
+    path::PathBuf,
     thread,
     time::Duration,
 };
@@ -60,7 +59,7 @@ struct Cli {
     #[arg(short, long, default_value_t = 100, global = true)]
     generations: usize,
 
-    /// Step duration
+    /// Step duration in milliseconds
     #[arg(short, long, default_value_t = 100, global = true)]
     duration: u64,
 
@@ -73,7 +72,7 @@ struct Cli {
 enum GridError {
     InvalidWidth(usize),
     InvalidHeight(usize),
-    SizeOverflow,
+    TooLarge,
     InvalidProbability(f64),
 }
 
@@ -82,7 +81,7 @@ impl fmt::Display for GridError {
         match self {
             GridError::InvalidWidth(width) => write!(f, "Invalid width: {width}"),
             GridError::InvalidHeight(height) => write!(f, "Invalid height: {height}"),
-            GridError::SizeOverflow => write!(f, "Grid dimensions too large"),
+            GridError::TooLarge => write!(f, "Grid dimensions too large"),
             GridError::InvalidProbability(p) => write!(f, "Invalid Probability: {p}"),
         }
     }
@@ -173,11 +172,17 @@ mod grid {
         }
     }
 
+    const MAX_CELLS: usize = 1_000_000;
+
     impl Grid {
         pub fn new(width: usize, height: usize) -> Result<Grid, GridError> {
             validate_size(width, height, 1, 1)?;
 
-            let size = width.checked_mul(height).ok_or(GridError::SizeOverflow)?;
+            let size = width
+                .checked_mul(height)
+                .filter(|&size| size <= MAX_CELLS)
+                .ok_or(GridError::TooLarge)?;
+
             Ok(Grid {
                 cells: vec![CellState::Dead; size],
                 width,
@@ -212,9 +217,8 @@ mod grid {
                             continue;
                         };
 
-                        match self[(x, y)] {
-                            CellState::Alive => count += 1,
-                            _ => {}
+                        if let CellState::Alive = self[(x, y)] {
+                            count += 1
                         }
                     }
                     next[(i, j)] = Grid::next_state(self[(i, j)], count);
@@ -399,13 +403,6 @@ mod sim {
     mod tests {
         use super::*;
 
-        // #[test]
-        // fn empty_grid() {
-        //     let grid = Grid::new(101, 101).unwrap();
-
-        //     assert!(grid.cells.iter().all(|&c| c == CellState::Dead));
-        // }
-
         #[test]
         fn blinker_blinks() {
             let mut actual = blinker(5, 5).unwrap();
@@ -557,6 +554,16 @@ mod sim {
 
             assert!(result.is_err());
         }
+
+        #[test]
+        fn load_too_big() {
+            let file = TempFile::new("load_too_big");
+            std::fs::write(&file.path, "99999 99999\n").unwrap();
+
+            let result = load(&file.path);
+
+            assert!(result.is_err());
+        }
     }
 }
 struct Renderer<W: Write> {
@@ -593,7 +600,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Cli::parse();
 
     let mut grid = match args.mode {
-        Mode::Empty(grid) => grid::Grid::new(grid.width, grid.height)?,
+        Mode::Empty(grid) => Grid::new(grid.width, grid.height)?,
         Mode::Random {
             grid,
             probability,
