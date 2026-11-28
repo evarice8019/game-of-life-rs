@@ -1,6 +1,7 @@
 use clap::{Args, Parser, Subcommand};
 
 use std::fmt;
+use std::path::PathBuf;
 
 use std::{
     fmt::Write as _,
@@ -46,7 +47,7 @@ enum Mode {
     Glider(GridArgs),
 
     /// Load grid from a file
-    Load { path: String },
+    Load { path: PathBuf },
 }
 
 #[derive(Parser, Debug)]
@@ -65,7 +66,7 @@ struct Cli {
 
     /// Saves the final grid to a file
     #[arg(long, global = true)]
-    save: Option<String>,
+    save: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug)]
@@ -88,6 +89,25 @@ impl fmt::Display for GridError {
 }
 
 impl std::error::Error for GridError {}
+
+#[derive(Clone, Debug)]
+enum LoadError {
+    InvalidDimensions,
+    InvalidCoordinates,
+    OutOfBounds,
+}
+
+impl fmt::Display for LoadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            LoadError::InvalidDimensions => write!(f, "Input file invalid dimensions"),
+            LoadError::InvalidCoordinates => write!(f, "Input file invalid coordinates"),
+            LoadError::OutOfBounds => write!(f, "Input coordinates are out of bounds"),
+        }
+    }
+}
+
+impl std::error::Error for LoadError {}
 
 mod grid {
     use crate::GridError;
@@ -148,6 +168,7 @@ mod grid {
 
     impl IndexMut<(usize, usize)> for Grid {
         fn index_mut(&mut self, (x, y): (usize, usize)) -> &mut Self::Output {
+            assert!(x < self.width && y < self.height);
             &mut self.cells[x + y * self.width]
         }
     }
@@ -231,11 +252,12 @@ mod grid {
 }
 
 mod sim {
-    use crate::GridError;
     use crate::grid::{CellState, Grid, validate_size};
+    use crate::{GridError, LoadError};
     use rand::{RngExt, SeedableRng, rngs::StdRng};
     use std::fs::File;
     use std::io::Write;
+    use std::path::Path;
 
     pub fn step(grid: &mut Grid, next_grid: &mut Grid) {
         grid.next_generation(next_grid);
@@ -318,7 +340,7 @@ mod sim {
         Ok(grid)
     }
 
-    pub fn save(grid: &Grid, path: &str) -> Result<(), Box<dyn std::error::Error>> {
+    pub fn save(grid: &Grid, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
         let mut file = File::create(path)?;
 
         let (w, h) = (grid.width(), grid.height());
@@ -335,22 +357,39 @@ mod sim {
         Ok(())
     }
 
-    pub fn load(path: &str) -> Result<Grid, Box<dyn std::error::Error>> {
+    pub fn load(path: &Path) -> Result<Grid, Box<dyn std::error::Error>> {
         let contents = std::fs::read_to_string(path)?;
         let lines: Vec<&str> = contents.lines().collect();
 
-        let mut dimensions = lines[0].split_whitespace();
+        let first_line = lines.first().ok_or(LoadError::InvalidDimensions)?;
+        let mut dimensions = first_line.split_whitespace();
 
-        let rows: usize = dimensions.next().unwrap().parse().unwrap();
-        let cols: usize = dimensions.next().unwrap().parse().unwrap();
+        let width = dimensions.next().ok_or(LoadError::InvalidDimensions)?;
+        let width: usize = width.parse()?;
 
-        let mut grid = Grid::new(rows, cols)?;
+        let height = dimensions.next().ok_or(LoadError::InvalidDimensions)?;
+        let height: usize = height.parse()?;
+
+        if dimensions.next().is_some() {
+            return Err(LoadError::InvalidDimensions.into());
+        }
+
+        let mut grid = Grid::new(width, height)?;
 
         for line in &lines[1..] {
             let mut pos = line.split_whitespace();
-            let x: usize = pos.next().unwrap().parse().unwrap();
-            let y: usize = pos.next().unwrap().parse().unwrap();
+            let x = pos.next().ok_or(LoadError::InvalidCoordinates)?;
+            let x: usize = x.parse()?;
+            let y = pos.next().ok_or(LoadError::InvalidCoordinates)?;
+            let y: usize = y.parse()?;
 
+            if pos.next().is_some() {
+                return Err(LoadError::InvalidCoordinates.into());
+            }
+
+            if x >= grid.width() || y >= grid.height() {
+                return Err(LoadError::OutOfBounds.into());
+            }
             grid[(x, y)] = CellState::Alive;
         }
         Ok(grid)
@@ -455,6 +494,69 @@ mod sim {
 
             assert_eq!(expected, actual);
         }
+
+        struct TempFile {
+            path: std::path::PathBuf,
+        }
+        impl TempFile {
+            fn new(file_name: &str) -> Self {
+                let unique_name = format!("{}_{}", std::process::id(), file_name);
+                Self {
+                    path: std::env::temp_dir().join(unique_name),
+                }
+            }
+        }
+
+        impl Drop for TempFile {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_file(&self.path);
+            }
+        }
+
+        #[test]
+        fn save_load() -> Result<(), Box<dyn std::error::Error>> {
+            let file = TempFile::new("save_load");
+            let mut expected = Grid::new(255, 255).unwrap();
+            expected[(0, 0)] = CellState::Alive;
+            expected[(122, 122)] = CellState::Alive;
+            expected[(223, 223)] = CellState::Alive;
+
+            save(&expected, &file.path)?;
+            let actual = load(&file.path)?;
+
+            assert_eq!(expected, actual);
+            Ok(())
+        }
+
+        #[test]
+        fn load_empty_file() {
+            let file = TempFile::new("load_empty_file");
+            std::fs::write(&file.path, "").unwrap();
+
+            let result = load(&file.path);
+
+            assert!(result.is_err());
+        }
+
+        #[test]
+        fn load_out_of_bounds() {
+            let file = TempFile::new("load_out_of_bounds");
+            std::fs::write(&file.path, "5 5\n10 10\n").unwrap();
+
+            let result = load(&file.path);
+
+            assert!(result.is_err());
+        }
+
+        #[test]
+        fn load_invalid_coordinates() {
+            let file = TempFile::new("load_invalid_coordinates");
+            std::fs::write(&file.path, "5 5\n1 2 3\n").unwrap();
+
+            let result = load(&file.path);
+
+            assert!(result.is_err());
+        }
     }
 }
 struct Renderer<W: Write> {
@@ -509,8 +611,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     renderer.render(0, &grid)?;
 
     for i in 1..=args.generations {
-        renderer.render(i, &grid)?;
         sim::step(&mut grid, &mut next_grid);
+        renderer.render(i, &grid)?;
         thread::sleep(Duration::from_millis(args.duration));
     }
 
