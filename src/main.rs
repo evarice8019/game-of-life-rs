@@ -1,4 +1,4 @@
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use clap::{Args, Parser, Subcommand};
 
 use std::fmt;
 
@@ -19,15 +19,6 @@ struct GridArgs {
     height: usize,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
-enum BlockPosition {
-    Center,
-    TopLeft,
-    TopRight,
-    BottomLeft,
-    BottomRight,
-}
-
 #[derive(Subcommand, Debug)]
 enum Mode {
     /// Start with no Alive cells
@@ -40,22 +31,22 @@ enum Mode {
 
         #[arg(short, long, default_value_t = 0.5)]
         probability: f64,
+
+        #[arg(long)]
+        seed: Option<u64>,
     },
 
     /// Start with a Block
-    Block {
-        #[command(flatten)]
-        grid: GridArgs,
-
-        #[arg(short, long, value_enum, default_value_t = BlockPosition::Center)]
-        position: BlockPosition,
-    },
+    Block(GridArgs),
 
     /// Start with a Blinker
     Blinker(GridArgs),
 
     /// Start with a Glider
     Glider(GridArgs),
+
+    /// Load grid from a file
+    Load { path: String },
 }
 
 #[derive(Parser, Debug)]
@@ -65,12 +56,16 @@ struct Cli {
     mode: Mode,
 
     /// Number of generations to simulate
-    #[arg(short, long, default_value_t = 100)]
+    #[arg(short, long, default_value_t = 100, global = true)]
     generations: usize,
 
     /// Step duration
-    #[arg(short, long, default_value_t = 100)]
+    #[arg(short, long, default_value_t = 100, global = true)]
     duration: u64,
+
+    /// Saves the final grid to a file
+    #[arg(long, global = true)]
+    save: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -93,23 +88,6 @@ impl fmt::Display for GridError {
 }
 
 impl std::error::Error for GridError {}
-
-// #[derive(Clone, PartialEq, Debug)]
-// struct SparseGrid {
-//     cells: HashSet<(usize, usize)>,
-//     width: usize,
-//     height: usize,
-// }
-
-// impl SparseGrid {
-//     pub fn new(width: usize, height: usize) -> Result<SparseGrid, GridError> {
-//         Ok(SparseGrid {
-//             cells: HashSet::new(),
-//             width,
-//             height,
-//         })
-//     }
-// }
 
 mod grid {
     use crate::GridError;
@@ -186,6 +164,14 @@ mod grid {
             })
         }
 
+        pub fn width(&self) -> usize {
+            self.width
+        }
+
+        pub fn height(&self) -> usize {
+            self.height
+        }
+
         fn next_state(curr_state: CellState, neighbours: usize) -> CellState {
             match curr_state {
                 CellState::Alive if (2..=3).contains(&neighbours) => CellState::Alive,
@@ -245,24 +231,33 @@ mod grid {
 }
 
 mod sim {
-    use crate::BlockPosition;
     use crate::GridError;
     use crate::grid::{CellState, Grid, validate_size};
-    use rand::RngExt;
+    use rand::{RngExt, SeedableRng, rngs::StdRng};
+    use std::fs::File;
+    use std::io::Write;
 
     pub fn step(grid: &mut Grid, next_grid: &mut Grid) {
         grid.next_generation(next_grid);
         std::mem::swap(grid, next_grid);
     }
 
-    pub fn random(width: usize, height: usize, probability: f64) -> Result<Grid, GridError> {
+    pub fn random(
+        width: usize,
+        height: usize,
+        probability: f64,
+        seed: Option<u64>,
+    ) -> Result<Grid, GridError> {
         validate_size(width, height, 1, 1)?;
 
         if !probability.is_finite() || !(0.0..=1.0).contains(&probability) {
             return Err(GridError::InvalidProbability(probability));
         }
 
-        let mut rng = rand::rng();
+        let mut rng = match seed {
+            Some(seed) => StdRng::seed_from_u64(seed),
+            None => StdRng::from_rng(&mut rand::rng()),
+        };
 
         let mut grid = Grid::new(width, height)?;
 
@@ -277,19 +272,12 @@ mod sim {
         Ok(grid)
     }
 
-    pub fn block(width: usize, height: usize, position: BlockPosition) -> Result<Grid, GridError> {
+    pub fn block(width: usize, height: usize) -> Result<Grid, GridError> {
         validate_size(width, height, 2, 2)?;
 
         let mut grid = Grid::new(width, height)?;
 
-        let (x0, y0) = match position {
-            BlockPosition::Center => (width / 2, height / 2),
-            BlockPosition::TopLeft => (1, 1),
-            BlockPosition::TopRight => (width - 1, 1),
-            BlockPosition::BottomLeft => (1, height - 1),
-            BlockPosition::BottomRight => (width - 1, height - 1),
-        };
-
+        let (x0, y0) = (width / 2, height / 2);
         let (x1, y1) = (x0 - 1, y0 - 1);
 
         grid[(x0, y0)] = CellState::Alive;
@@ -330,6 +318,44 @@ mod sim {
         Ok(grid)
     }
 
+    pub fn save(grid: &Grid, path: &str) -> Result<(), Box<dyn std::error::Error>> {
+        let mut file = File::create(path)?;
+
+        let (w, h) = (grid.width(), grid.height());
+        writeln!(file, "{} {}", w, h)?;
+
+        for j in 0..h {
+            for i in 0..w {
+                if let CellState::Alive = grid[(i, j)] {
+                    writeln!(file, "{} {}", i, j)?;
+                }
+            }
+        }
+
+        Ok(())
+    }
+
+    pub fn load(path: &str) -> Result<Grid, Box<dyn std::error::Error>> {
+        let contents = std::fs::read_to_string(path)?;
+        let lines: Vec<&str> = contents.lines().collect();
+
+        let mut dimensions = lines[0].split_whitespace();
+
+        let rows: usize = dimensions.next().unwrap().parse().unwrap();
+        let cols: usize = dimensions.next().unwrap().parse().unwrap();
+
+        let mut grid = Grid::new(rows, cols)?;
+
+        for line in &lines[1..] {
+            let mut pos = line.split_whitespace();
+            let x: usize = pos.next().unwrap().parse().unwrap();
+            let y: usize = pos.next().unwrap().parse().unwrap();
+
+            grid[(x, y)] = CellState::Alive;
+        }
+        Ok(grid)
+    }
+
     #[cfg(test)]
     mod tests {
         use super::*;
@@ -366,7 +392,7 @@ mod sim {
 
         #[test]
         fn block_blocks() {
-            let mut actual = block(6, 6, BlockPosition::Center).unwrap();
+            let mut actual = block(6, 6).unwrap();
             let mut next_grid = actual.clone();
             let expected = actual.clone();
 
@@ -466,10 +492,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut grid = match args.mode {
         Mode::Empty(grid) => grid::Grid::new(grid.width, grid.height)?,
-        Mode::Random { grid, probability } => random(grid.width, grid.height, probability)?,
-        Mode::Block { grid, position } => block(grid.width, grid.height, position)?,
+        Mode::Random {
+            grid,
+            probability,
+            seed,
+        } => random(grid.width, grid.height, probability, seed)?,
+        Mode::Block(grid) => block(grid.width, grid.height)?,
         Mode::Blinker(grid) => blinker(grid.width, grid.height)?,
         Mode::Glider(grid) => glider(grid.width, grid.height)?,
+        Mode::Load { path } => sim::load(&path)?,
     };
 
     let mut next_grid = grid.clone();
@@ -482,5 +513,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         sim::step(&mut grid, &mut next_grid);
         thread::sleep(Duration::from_millis(args.duration));
     }
+
+    if let Some(path) = args.save {
+        sim::save(&grid, &path)?;
+    }
+
     Ok(())
 }
