@@ -1,8 +1,8 @@
 [package]
-name = "life"
+name = "game-of-life"
 version = "0.1.0"
 edition = "2024"
-default-run = "life"
+default-run = "game-of-life"
 
 [dependencies]
 clap = { version = "4.6.10", features = ["derive"] }
