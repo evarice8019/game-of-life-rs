@@ -1,5 +1,7 @@
 use crate::cell::CellState;
-use crate::grid::{Grid, GridError, validate_size};
+use crate::grid::Grid;
+use crate::grid::GridError;
+use crate::grid::validate_size;
 use rand::RngExt;
 use rand::SeedableRng;
 use rand::rngs::StdRng;
@@ -7,6 +9,57 @@ use std::fmt;
 use std::fs::File;
 use std::io::Write;
 use std::path::Path;
+
+pub struct Engine {
+    grid: Grid,
+    neighbours: Vec<u8>,
+}
+
+impl Engine {
+    pub fn new(grid: Grid) -> Self {
+        let neighbours = vec![0; grid.len()];
+        Engine { grid, neighbours }
+    }
+
+    pub fn grid(&self) -> &Grid {
+        &self.grid
+    }
+
+    pub fn step(&mut self) {
+        self.count_neighbours();
+        self.apply_rules();
+    }
+
+    pub fn count_neighbours(&mut self) {
+        self.neighbours.fill(0);
+        let (rows, cols) = (self.grid.rows(), self.grid.cols());
+
+        for row in 0..rows {
+            for (col, &cell) in self.grid[row].iter().enumerate() {
+                if cell != CellState::Alive {
+                    continue;
+                }
+                let col_begin = col.saturating_sub(1);
+                let col_end = (col + 1).min(cols - 1);
+
+                for r in row.saturating_sub(1)..=(row + 1).min(rows - 1) {
+                    let start = r * cols;
+                    for n in &mut self.neighbours[start + col_begin..=start + col_end] {
+                        *n += 1;
+                    }
+                }
+                self.neighbours[row * cols + col] -= 1;
+            }
+        }
+    }
+
+    pub fn apply_rules(&mut self) {
+        let flat_grid = self.grid.flat_mut();
+        for (i, &count) in self.neighbours.iter().enumerate() {
+            flat_grid[i] = flat_grid[i].next_state(count);
+        }
+    }
+}
 
 #[derive(Clone, Debug)]
 enum LoadError {
@@ -27,18 +80,13 @@ impl fmt::Display for LoadError {
 
 impl std::error::Error for LoadError {}
 
-pub fn step(grid: &mut Grid, next_grid: &mut Grid) {
-    grid.next_generation(next_grid);
-    std::mem::swap(grid, next_grid);
-}
-
 pub fn random(
-    width: usize,
-    height: usize,
+    rows: usize,
+    cols: usize,
     probability: f64,
     seed: Option<u64>,
 ) -> Result<Grid, GridError> {
-    validate_size(width, height, 1, 1)?;
+    validate_size(rows, cols, 1, 1)?;
 
     if !probability.is_finite() || !(0.0..=1.0).contains(&probability) {
         return Err(GridError::InvalidProbability(probability));
@@ -49,12 +97,12 @@ pub fn random(
         None => StdRng::from_rng(&mut rand::rng()),
     };
 
-    let mut grid = Grid::new(width, height)?;
+    let mut grid = Grid::new(rows, cols)?;
 
-    for j in 0..height {
-        for i in 0..width {
+    for i in 0..rows {
+        for j in 0..cols {
             if rng.random_bool(probability) {
-                grid[(i, j)] = CellState::Alive;
+                grid[i][j] = CellState::Alive;
             }
         }
     }
@@ -62,32 +110,32 @@ pub fn random(
     Ok(grid)
 }
 
-pub fn block(width: usize, height: usize) -> Result<Grid, GridError> {
-    validate_size(width, height, 2, 2)?;
+pub fn block(rows: usize, cols: usize) -> Result<Grid, GridError> {
+    validate_size(rows, cols, 2, 2)?;
 
-    let mut grid = Grid::new(width, height)?;
+    let mut grid = Grid::new(rows, cols)?;
 
-    let (x0, y0) = (width / 2, height / 2);
+    let (x0, y0) = (rows / 2, cols / 2);
     let (x1, y1) = (x0 - 1, y0 - 1);
 
-    grid[(x0, y0)] = CellState::Alive;
-    grid[(x1, y0)] = CellState::Alive;
-    grid[(x1, y1)] = CellState::Alive;
-    grid[(x0, y1)] = CellState::Alive;
+    grid[x0][y0] = CellState::Alive;
+    grid[x1][y0] = CellState::Alive;
+    grid[x1][y1] = CellState::Alive;
+    grid[x0][y1] = CellState::Alive;
 
     Ok(grid)
 }
 
-pub fn blinker(width: usize, height: usize) -> Result<Grid, GridError> {
-    validate_size(width, height, 3, 1)?;
+pub fn blinker(rows: usize, cols: usize) -> Result<Grid, GridError> {
+    validate_size(rows, cols, 3, 1)?;
 
-    let mid_x = width / 2;
-    let mid_y = height / 2;
-    let mut grid = Grid::new(width, height)?;
+    let x = rows / 2;
+    let y = cols / 2;
+    let mut grid = Grid::new(rows, cols)?;
 
-    grid[(mid_x - 1, mid_y)] = CellState::Alive;
-    grid[(mid_x, mid_y)] = CellState::Alive;
-    grid[(mid_x + 1, mid_y)] = CellState::Alive;
+    grid[x][y - 1] = CellState::Alive;
+    grid[x][y] = CellState::Alive;
+    grid[x][y + 1] = CellState::Alive;
 
     Ok(grid)
 }
@@ -99,11 +147,11 @@ pub fn glider(width: usize, height: usize) -> Result<Grid, GridError> {
     let mid_y = height / 2;
     let mut grid = Grid::new(width, height)?;
 
-    grid[(mid_x - 1, mid_y)] = CellState::Alive;
-    grid[(mid_x, mid_y + 1)] = CellState::Alive;
-    grid[(mid_x + 1, mid_y - 1)] = CellState::Alive;
-    grid[(mid_x + 1, mid_y)] = CellState::Alive;
-    grid[(mid_x + 1, mid_y + 1)] = CellState::Alive;
+    grid[mid_x - 1][mid_y] = CellState::Alive;
+    grid[mid_x][mid_y + 1] = CellState::Alive;
+    grid[mid_x + 1][mid_y - 1] = CellState::Alive;
+    grid[mid_x + 1][mid_y] = CellState::Alive;
+    grid[mid_x + 1][mid_y + 1] = CellState::Alive;
 
     Ok(grid)
 }
@@ -111,12 +159,12 @@ pub fn glider(width: usize, height: usize) -> Result<Grid, GridError> {
 pub fn save(grid: &Grid, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let mut file = File::create(path)?;
 
-    let (w, h) = (grid.width(), grid.height());
-    writeln!(file, "{} {}", w, h)?;
+    let (rows, cols) = (grid.rows(), grid.cols());
+    writeln!(file, "{} {}", rows, cols)?;
 
-    for j in 0..h {
-        for i in 0..w {
-            if let CellState::Alive = grid[(i, j)] {
+    for i in 0..rows {
+        for j in 0..cols {
+            if let CellState::Alive = grid[i][j] {
                 writeln!(file, "{} {}", i, j)?;
             }
         }
@@ -132,17 +180,17 @@ pub fn load(path: &Path) -> Result<Grid, Box<dyn std::error::Error>> {
     let first_line = lines.first().ok_or(LoadError::InvalidDimensions)?;
     let mut dimensions = first_line.split_whitespace();
 
-    let width = dimensions.next().ok_or(LoadError::InvalidDimensions)?;
-    let width: usize = width.parse()?;
+    let rows = dimensions.next().ok_or(LoadError::InvalidDimensions)?;
+    let rows: usize = rows.parse()?;
 
-    let height = dimensions.next().ok_or(LoadError::InvalidDimensions)?;
-    let height: usize = height.parse()?;
+    let cols = dimensions.next().ok_or(LoadError::InvalidDimensions)?;
+    let cols: usize = cols.parse()?;
 
     if dimensions.next().is_some() {
         return Err(LoadError::InvalidDimensions.into());
     }
 
-    let mut grid = Grid::new(width, height)?;
+    let mut grid = Grid::new(rows, cols)?;
 
     for line in &lines[1..] {
         let mut pos = line.split_whitespace();
@@ -155,105 +203,101 @@ pub fn load(path: &Path) -> Result<Grid, Box<dyn std::error::Error>> {
             return Err(LoadError::InvalidCoordinates.into());
         }
 
-        if x >= grid.width() || y >= grid.height() {
+        if x >= grid.rows() || y >= grid.cols() {
             return Err(LoadError::OutOfBounds.into());
         }
-        grid[(x, y)] = CellState::Alive;
+        grid[x][y] = CellState::Alive;
     }
     Ok(grid)
 }
 
 #[cfg(test)]
 mod tests {
+
     use super::*;
 
     #[test]
     fn blinker_blinks() {
-        let mut actual = blinker(5, 5).unwrap();
-        let mut next_grid = actual.clone();
+        let mut engine = Engine::new(blinker(5, 5).unwrap());
 
         let mut expected = Grid::new(5, 5).unwrap();
-        expected[(1, 2)] = CellState::Alive;
-        expected[(2, 2)] = CellState::Alive;
-        expected[(3, 2)] = CellState::Alive;
-        assert_eq!(expected, actual);
+        expected[2][1] = CellState::Alive;
+        expected[2][2] = CellState::Alive;
+        expected[2][3] = CellState::Alive;
+        assert_eq!(expected, engine.grid);
 
-        step(&mut actual, &mut next_grid);
+        engine.step();
         let mut expected = Grid::new(5, 5).unwrap();
-        expected[(2, 1)] = CellState::Alive;
-        expected[(2, 2)] = CellState::Alive;
-        expected[(2, 3)] = CellState::Alive;
-        assert_eq!(expected, actual);
+        expected[1][2] = CellState::Alive;
+        expected[2][2] = CellState::Alive;
+        expected[3][2] = CellState::Alive;
+        assert_eq!(expected, engine.grid);
 
-        step(&mut actual, &mut next_grid);
+        engine.step();
         let expected = blinker(5, 5).unwrap();
-        assert_eq!(expected, actual);
+        assert_eq!(expected, engine.grid);
     }
 
     #[test]
     fn block_blocks() {
-        let mut actual = block(6, 6).unwrap();
-        let mut next_grid = actual.clone();
-        let expected = actual.clone();
+        let mut engine = Engine::new(block(6, 6).unwrap());
+        let expected = engine.grid.clone();
 
         for _ in 0..100 {
-            step(&mut actual, &mut next_grid);
+            engine.step();
         }
 
-        assert_eq!(expected, actual);
+        assert_eq!(expected, engine.grid);
     }
 
     #[test]
     fn rectangular_grid() {
         let mut actual = Grid::new(7, 5).unwrap();
-        let mut next_grid = actual.clone();
-        actual[(2, 2)] = CellState::Alive;
-        actual[(3, 2)] = CellState::Alive;
-        actual[(4, 2)] = CellState::Alive;
+        actual[2][2] = CellState::Alive;
+        actual[3][2] = CellState::Alive;
+        actual[4][2] = CellState::Alive;
+        let mut engine = Engine::new(actual);
 
-        step(&mut actual, &mut next_grid);
-
+        engine.step();
         let mut expected = Grid::new(7, 5).unwrap();
-        expected[(3, 1)] = CellState::Alive;
-        expected[(3, 2)] = CellState::Alive;
-        expected[(3, 3)] = CellState::Alive;
-        assert_eq!(expected, actual);
+        expected[3][1] = CellState::Alive;
+        expected[3][2] = CellState::Alive;
+        expected[3][3] = CellState::Alive;
+        assert_eq!(expected, engine.grid);
 
-        step(&mut actual, &mut next_grid);
-
+        engine.step();
         let mut expected = Grid::new(7, 5).unwrap();
-        expected[(2, 2)] = CellState::Alive;
-        expected[(3, 2)] = CellState::Alive;
-        expected[(4, 2)] = CellState::Alive;
-        assert_eq!(expected, actual);
+        expected[2][2] = CellState::Alive;
+        expected[3][2] = CellState::Alive;
+        expected[4][2] = CellState::Alive;
+        assert_eq!(expected, engine.grid);
     }
 
     #[test]
     fn out_of_bounds_cells_are_dead() {
         let mut grid = Grid::new(5, 5).unwrap();
-        grid[(0, 0)] = CellState::Alive;
+        grid[0][0] = CellState::Alive;
+        let mut engine = Engine::new(grid);
 
-        assert_eq!(grid[(0, 0)], CellState::Alive);
-
-        assert_eq!(grid[(5, 0)], CellState::Dead);
-        assert_eq!(grid[(0, 5)], CellState::Dead);
-        assert_eq!(grid[(5, 5)], CellState::Dead);
+        engine.step();
+        let expected = Grid::new(5, 5).unwrap();
+        assert_eq!(expected, engine.grid);
     }
 
     #[test]
     fn blinker_at_the_edge() {
         let mut expected = Grid::new(5, 5).unwrap();
-        expected[(1, 0)] = CellState::Alive;
-        expected[(1, 1)] = CellState::Alive;
+        expected[1][0] = CellState::Alive;
+        expected[1][1] = CellState::Alive;
 
         let mut actual = Grid::new(5, 5).unwrap();
-        let mut next_grid = actual.clone();
-        actual[(0, 0)] = CellState::Alive;
-        actual[(1, 0)] = CellState::Alive;
-        actual[(2, 0)] = CellState::Alive;
-        step(&mut actual, &mut next_grid);
+        actual[0][0] = CellState::Alive;
+        actual[1][0] = CellState::Alive;
+        actual[2][0] = CellState::Alive;
+        let mut engine = Engine::new(actual);
+        engine.step();
 
-        assert_eq!(expected, actual);
+        assert_eq!(expected, engine.grid);
     }
 
     struct TempFile {
@@ -278,9 +322,9 @@ mod tests {
     fn save_load() -> Result<(), Box<dyn std::error::Error>> {
         let file = TempFile::new("save_load");
         let mut expected = Grid::new(255, 255).unwrap();
-        expected[(0, 0)] = CellState::Alive;
-        expected[(122, 122)] = CellState::Alive;
-        expected[(223, 223)] = CellState::Alive;
+        expected[0][0] = CellState::Alive;
+        expected[122][122] = CellState::Alive;
+        expected[223][223] = CellState::Alive;
 
         save(&expected, &file.path)?;
         let actual = load(&file.path)?;

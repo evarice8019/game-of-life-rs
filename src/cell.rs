@@ -5,7 +5,7 @@ pub enum CellState {
 }
 
 impl CellState {
-    pub fn next_state(self, neighbours: usize) -> CellState {
+    pub fn next_state(self, neighbours: u8) -> CellState {
         match self {
             CellState::Alive if (2..=3).contains(&neighbours) => CellState::Alive,
             CellState::Dead if neighbours == 3 => CellState::Alive,

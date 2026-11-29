@@ -3,10 +3,12 @@ use std::fmt;
 use std::ops::Index;
 use std::ops::IndexMut;
 
+const MAX_CELLS: usize = 1_000_000;
+
 #[derive(Clone, Debug)]
 pub enum GridError {
-    InvalidWidth(usize),
-    InvalidHeight(usize),
+    InvalidRows(usize),
+    InvalidCols(usize),
     TooLarge,
     InvalidProbability(f64),
 }
@@ -14,8 +16,8 @@ pub enum GridError {
 impl fmt::Display for GridError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            GridError::InvalidWidth(width) => write!(f, "Invalid width: {width}"),
-            GridError::InvalidHeight(height) => write!(f, "Invalid height: {height}"),
+            GridError::InvalidRows(rows) => write!(f, "Invalid row count: {rows}"),
+            GridError::InvalidCols(cols) => write!(f, "Invalid column count: {cols}"),
             GridError::TooLarge => write!(f, "Grid dimensions too large"),
             GridError::InvalidProbability(p) => write!(f, "Invalid Probability: {p}"),
         }
@@ -25,17 +27,17 @@ impl fmt::Display for GridError {
 impl std::error::Error for GridError {}
 
 pub fn validate_size(
-    actual_width: usize,
-    actual_height: usize,
-    min_width: usize,
-    min_height: usize,
+    actual_rows: usize,
+    actual_cols: usize,
+    min_rows: usize,
+    min_cols: usize,
 ) -> Result<(), GridError> {
-    if actual_width < min_width {
-        return Err(GridError::InvalidWidth(actual_width));
+    if actual_rows < min_rows {
+        return Err(GridError::InvalidRows(actual_rows));
     }
 
-    if actual_height < min_height {
-        return Err(GridError::InvalidHeight(actual_height));
+    if actual_cols < min_cols {
+        return Err(GridError::InvalidCols(actual_cols));
     }
     Ok(())
 }
@@ -43,88 +45,62 @@ pub fn validate_size(
 #[derive(Clone, PartialEq, Debug)]
 pub struct Grid {
     cells: Vec<CellState>,
-    width: usize,
-    height: usize,
+    rows: usize,
+    cols: usize,
 }
 
-impl Index<(usize, usize)> for Grid {
-    type Output = CellState;
+impl Index<usize> for Grid {
+    type Output = [CellState];
 
-    fn index(&self, (x, y): (usize, usize)) -> &Self::Output {
-        if x >= self.width || y >= self.height {
-            &CellState::Dead
-        } else {
-            &self.cells[x + y * self.width]
-        }
+    fn index(&self, row: usize) -> &Self::Output {
+        assert!(row < self.rows);
+        &self.cells[row * self.cols..][..self.cols]
     }
 }
 
-impl IndexMut<(usize, usize)> for Grid {
-    fn index_mut(&mut self, (x, y): (usize, usize)) -> &mut Self::Output {
-        assert!(x < self.width && y < self.height);
-        &mut self.cells[x + y * self.width]
+impl IndexMut<usize> for Grid {
+    fn index_mut(&mut self, row: usize) -> &mut Self::Output {
+        assert!(row < self.rows);
+        &mut self.cells[row * self.cols..][..self.cols]
     }
 }
-
-const MAX_CELLS: usize = 1_000_000;
 
 impl Grid {
-    pub fn new(width: usize, height: usize) -> Result<Grid, GridError> {
-        validate_size(width, height, 1, 1)?;
+    pub fn new(rows: usize, cols: usize) -> Result<Grid, GridError> {
+        validate_size(rows, cols, 1, 1)?;
 
-        let size = width
-            .checked_mul(height)
+        let size = rows
+            .checked_mul(cols)
             .filter(|&size| size <= MAX_CELLS)
             .ok_or(GridError::TooLarge)?;
 
         Ok(Grid {
             cells: vec![CellState::Dead; size],
-            width,
-            height,
+            rows,
+            cols,
         })
     }
 
-    pub fn width(&self) -> usize {
-        self.width
+    pub fn rows(&self) -> usize {
+        self.rows
     }
 
-    pub fn height(&self) -> usize {
-        self.height
+    pub fn cols(&self) -> usize {
+        self.cols
     }
 
-    pub fn next_generation(&self, next: &mut Grid) {
-        for j in 0..self.height {
-            for i in 0..self.width {
-                let mut count = 0;
-                for (dx, dy) in [
-                    (-1, -1),
-                    (-1, 0),
-                    (-1, 1),
-                    (0, -1),
-                    (0, 1),
-                    (1, -1),
-                    (1, 0),
-                    (1, 1),
-                ] {
-                    let (Some(x), Some(y)) = (i.checked_add_signed(dx), j.checked_add_signed(dy))
-                    else {
-                        continue;
-                    };
+    pub fn len(&self) -> usize {
+        self.cells.len()
+    }
 
-                    if let CellState::Alive = self[(x, y)] {
-                        count += 1
-                    }
-                }
-                let pos = (i, j);
-                next[pos] = self[pos].next_state(count);
-            }
-        }
+    pub fn flat_mut(&mut self) -> &mut [CellState] {
+        &mut self.cells
     }
 }
 
 impl fmt::Display for Grid {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for row in self.cells.chunks(self.width) {
+        for row in self.cells.chunks(self.cols) {
             for cell in row {
                 match cell {
                     CellState::Alive => write!(f, "#")?,
@@ -146,5 +122,89 @@ mod tests {
         let grid = Grid::new(101, 101).unwrap();
 
         assert!(grid.cells.iter().all(|&c| c == CellState::Dead));
+        assert_eq!(grid.len(), 10201);
+    }
+
+    #[test]
+    #[should_panic]
+    fn row_out_of_bounds() {
+        let grid = Grid::new(2, 3).unwrap();
+        let _ = grid[2];
+    }
+
+    #[test]
+    #[should_panic]
+    fn column_out_of_bounds() {
+        let grid = Grid::new(2, 3).unwrap();
+        let _ = grid[0][3];
+    }
+
+    #[test]
+    fn wide_grid() {
+        let empty_grid = Grid::new(5, 10).unwrap();
+
+        let mut grid = empty_grid.clone();
+        grid[0][0] = CellState::Alive;
+        assert_eq!(CellState::Alive, grid.cells[0]);
+        assert_ne!(empty_grid, grid);
+
+        let mut grid = empty_grid.clone();
+        grid[4][9] = CellState::Alive;
+        assert_eq!(CellState::Alive, grid.cells[49]);
+        assert_ne!(empty_grid, grid);
+
+        let mut grid = empty_grid.clone();
+        grid[0][9] = CellState::Alive;
+        assert_eq!(CellState::Alive, grid.cells[9]);
+        assert_ne!(empty_grid, grid);
+
+        let mut grid = empty_grid.clone();
+        grid[4][0] = CellState::Alive;
+        assert_eq!(CellState::Alive, grid.cells[40]);
+        assert_ne!(empty_grid, grid);
+
+        let mut grid = empty_grid.clone();
+        grid[2][5] = CellState::Alive;
+        assert_eq!(CellState::Alive, grid.cells[25]);
+        assert_ne!(empty_grid, grid);
+    }
+
+    #[test]
+    fn tall_grid() {
+        let empty_grid = Grid::new(10, 5).unwrap();
+
+        let mut grid = empty_grid.clone();
+        grid[0][0] = CellState::Alive;
+        assert_eq!(CellState::Alive, grid.cells[0]);
+        assert_ne!(empty_grid, grid);
+
+        let mut grid = empty_grid.clone();
+        grid[9][4] = CellState::Alive;
+        assert_eq!(CellState::Alive, grid.cells[49]);
+        assert_ne!(empty_grid, grid);
+
+        let mut grid = empty_grid.clone();
+        grid[9][0] = CellState::Alive;
+        assert_eq!(CellState::Alive, grid.cells[45]);
+        assert_ne!(empty_grid, grid);
+
+        let mut grid = empty_grid.clone();
+        grid[0][4] = CellState::Alive;
+        assert_eq!(CellState::Alive, grid.cells[4]);
+        assert_ne!(empty_grid, grid);
+
+        let mut grid = empty_grid.clone();
+        grid[5][2] = CellState::Alive;
+        assert_eq!(CellState::Alive, grid.cells[27]);
+        assert_ne!(empty_grid, grid);
+    }
+
+    #[test]
+    fn dimensions_and_display() {
+        let grid = Grid::new(2, 3).unwrap();
+
+        assert_eq!(2, grid.rows());
+        assert_eq!(3, grid.cols());
+        assert_eq!("...\n...\n", grid.to_string());
     }
 }

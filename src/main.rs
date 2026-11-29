@@ -1,13 +1,13 @@
 mod cell;
 mod cli;
+mod engine;
 mod grid;
-mod sim;
 
 use clap::Parser;
 use cli::Cli;
 use cli::Mode;
+use engine::{Engine, blinker, block, glider, random};
 use grid::Grid;
-use sim::{blinker, block, glider, random};
 use std::fmt::Write as _;
 use std::io;
 use std::io::Write;
@@ -44,7 +44,7 @@ impl<W: Write> Renderer<W> {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Cli::parse();
 
-    let mut grid = match args.mode {
+    let grid = match args.mode {
         Mode::Empty(grid) => Grid::new(grid.width, grid.height)?,
         Mode::Random {
             grid,
@@ -54,22 +54,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Mode::Block(grid) => block(grid.width, grid.height)?,
         Mode::Blinker(grid) => blinker(grid.width, grid.height)?,
         Mode::Glider(grid) => glider(grid.width, grid.height)?,
-        Mode::Load { path } => sim::load(&path)?,
+        Mode::Load { path } => engine::load(&path)?,
     };
 
-    let mut next_grid = grid.clone();
+    let mut engine = Engine::new(grid);
     let mut renderer = Renderer::new(io::stdout().lock())?;
 
-    renderer.render(0, &grid)?;
+    renderer.render(0, engine.grid())?;
 
     for i in 1..=args.generations {
-        sim::step(&mut grid, &mut next_grid);
-        renderer.render(i, &grid)?;
+        // sim::step(&mut grid, &mut next_grid);
+        engine.step();
+        renderer.render(i, engine.grid())?;
         thread::sleep(Duration::from_millis(args.duration));
     }
 
     if let Some(path) = args.save {
-        sim::save(&grid, &path)?;
+        engine::save(engine.grid(), &path)?;
     }
 
     Ok(())
