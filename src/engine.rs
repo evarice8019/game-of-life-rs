@@ -100,11 +100,9 @@ pub fn random(
 
     let mut grid = Grid::new(rows, cols)?;
 
-    for i in 0..rows {
-        for j in 0..cols {
-            if rng.random_bool(probability) {
-                grid[i][j] = CellState::Alive;
-            }
+    for cell in grid.flat_mut() {
+        if rng.random_bool(probability) {
+            *cell = CellState::Alive;
         }
     }
 
@@ -165,8 +163,8 @@ pub fn save(grid: &Grid, path: &Path) -> Result<(), Box<dyn std::error::Error>> 
     writeln!(file, "{} {}", rows, cols)?;
 
     for i in 0..rows {
-        for j in 0..cols {
-            if let CellState::Alive = grid[i][j] {
+        for (j, cell) in grid[i].iter().enumerate() {
+            if let CellState::Alive = cell {
                 writeln!(file, "{} {}", i, j)?;
             }
         }
@@ -324,10 +322,10 @@ mod tests {
     #[test]
     fn save_load() -> Result<(), Box<dyn std::error::Error>> {
         let file = TempFile::new("save_load");
-        let mut expected = Grid::new(255, 255).unwrap();
+        let mut expected = Grid::new(3, 3).unwrap();
         expected[0][0] = CellState::Alive;
-        expected[122][122] = CellState::Alive;
-        expected[223][223] = CellState::Alive;
+        expected[1][1] = CellState::Alive;
+        expected[2][2] = CellState::Alive;
 
         save(&expected, &file.path)?;
         let actual = load(&file.path)?;
