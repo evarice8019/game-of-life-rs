@@ -1,6 +1,7 @@
 mod cell;
 mod cli;
 mod engine;
+mod file;
 mod grid;
 
 use clap::Parser;
@@ -54,7 +55,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Mode::Block(grid) => block(grid.width, grid.height)?,
         Mode::Blinker(grid) => blinker(grid.width, grid.height)?,
         Mode::Glider(grid) => glider(grid.width, grid.height)?,
-        Mode::Load { path } => engine::load(&path)?,
+        Mode::Load { path } => file::load_grid(&path)?,
     };
 
     let mut engine = Engine::new(grid);
@@ -70,7 +71,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     if let Some(path) = args.save {
-        engine::save(engine.grid(), &path)?;
+        // engine::save(engine.grid(), &path)?;
+        file::save_grid(engine.grid(), &path)?;
     }
 
     Ok(())

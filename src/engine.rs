@@ -62,6 +62,7 @@ impl Engine {
 }
 
 #[derive(Clone, Debug)]
+#[allow(unused)]
 enum LoadError {
     InvalidDimensions,
     InvalidCoordinates,
@@ -156,6 +157,7 @@ pub fn glider(width: usize, height: usize) -> Result<Grid, GridError> {
     Ok(grid)
 }
 
+#[allow(unused)]
 pub fn save(grid: &Grid, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let mut file = File::create(path)?;
 
@@ -173,6 +175,7 @@ pub fn save(grid: &Grid, path: &Path) -> Result<(), Box<dyn std::error::Error>> 
     Ok(())
 }
 
+#[allow(unused)]
 pub fn load(path: &Path) -> Result<Grid, Box<dyn std::error::Error>> {
     let contents = std::fs::read_to_string(path)?;
     let lines: Vec<&str> = contents.lines().collect();

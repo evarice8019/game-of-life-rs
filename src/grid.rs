@@ -1,4 +1,9 @@
+mod serialization;
+
 use crate::cell::CellState;
+use serde::Deserialize;
+use serde::Serialize;
+use serialization::GridData;
 use std::fmt;
 use std::ops::Index;
 use std::ops::IndexMut;
@@ -42,27 +47,12 @@ pub fn validate_size(
     Ok(())
 }
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(try_from = "GridData", into = "GridData")]
 pub struct Grid {
     cells: Vec<CellState>,
     rows: usize,
     cols: usize,
-}
-
-impl Index<usize> for Grid {
-    type Output = [CellState];
-
-    fn index(&self, row: usize) -> &Self::Output {
-        assert!(row < self.rows);
-        &self.cells[row * self.cols..][..self.cols]
-    }
-}
-
-impl IndexMut<usize> for Grid {
-    fn index_mut(&mut self, row: usize) -> &mut Self::Output {
-        assert!(row < self.rows);
-        &mut self.cells[row * self.cols..][..self.cols]
-    }
 }
 
 impl Grid {
@@ -95,6 +85,22 @@ impl Grid {
 
     pub fn flat_mut(&mut self) -> &mut [CellState] {
         &mut self.cells
+    }
+}
+
+impl Index<usize> for Grid {
+    type Output = [CellState];
+
+    fn index(&self, row: usize) -> &Self::Output {
+        assert!(row < self.rows);
+        &self.cells[row * self.cols..][..self.cols]
+    }
+}
+
+impl IndexMut<usize> for Grid {
+    fn index_mut(&mut self, row: usize) -> &mut Self::Output {
+        assert!(row < self.rows);
+        &mut self.cells[row * self.cols..][..self.cols]
     }
 }
 

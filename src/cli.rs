@@ -23,7 +23,7 @@ pub struct Cli {
 }
 
 #[derive(Args, Debug)]
-pub struct GridSize {
+pub struct GridArgs {
     /// Grid width
     #[arg(default_value_t = 25)]
     pub width: usize,
@@ -35,12 +35,12 @@ pub struct GridSize {
 #[derive(Subcommand, Debug)]
 pub enum Mode {
     /// Start with no Alive cells
-    Empty(GridSize),
+    Empty(GridArgs),
 
     /// Start with random cell arrangement
     Random {
         #[command(flatten)]
-        grid: GridSize,
+        grid: GridArgs,
 
         #[arg(short, long, default_value_t = 0.5)]
         probability: f64,
@@ -50,13 +50,13 @@ pub enum Mode {
     },
 
     /// Start with a Block
-    Block(GridSize),
+    Block(GridArgs),
 
     /// Start with a Blinker
-    Blinker(GridSize),
+    Blinker(GridArgs),
 
     /// Start with a Glider
-    Glider(GridSize),
+    Glider(GridArgs),
 
     /// Load grid from a file
     Load { path: PathBuf },
