@@ -1,98 +1,18 @@
-use clap::{Args, Parser, Subcommand};
-use std::{
-    fmt,
-    fmt::Write as _,
-    io::{self, Write},
-    path::PathBuf,
-    thread,
-    time::Duration,
-};
-
-use grid::Grid;
-use sim::{blinker, block, glider, random};
-
+mod cell;
+mod cli;
 mod grid;
 mod sim;
 
-#[derive(Args, Debug)]
-struct GridArgs {
-    /// Grid width
-    #[arg(default_value_t = 25)]
-    width: usize,
-    /// Grid height
-    #[arg(default_value_t = 25)]
-    height: usize,
-}
-
-#[derive(Subcommand, Debug)]
-enum Mode {
-    /// Start with no Alive cells
-    Empty(GridArgs),
-
-    /// Start with random cell arrangement
-    Random {
-        #[command(flatten)]
-        grid: GridArgs,
-
-        #[arg(short, long, default_value_t = 0.5)]
-        probability: f64,
-
-        #[arg(long)]
-        seed: Option<u64>,
-    },
-
-    /// Start with a Block
-    Block(GridArgs),
-
-    /// Start with a Blinker
-    Blinker(GridArgs),
-
-    /// Start with a Glider
-    Glider(GridArgs),
-
-    /// Load grid from a file
-    Load { path: PathBuf },
-}
-
-#[derive(Parser, Debug)]
-#[command(version, about, long_about = None)]
-struct Cli {
-    #[command(subcommand)]
-    mode: Mode,
-
-    /// Number of generations to simulate
-    #[arg(short, long, default_value_t = 100, global = true)]
-    generations: usize,
-
-    /// Step duration in milliseconds
-    #[arg(short, long, default_value_t = 100, global = true)]
-    duration: u64,
-
-    /// Saves the final grid to a file
-    #[arg(long, global = true)]
-    save: Option<PathBuf>,
-}
-
-#[derive(Clone, Debug)]
-enum GridError {
-    InvalidWidth(usize),
-    InvalidHeight(usize),
-    TooLarge,
-    InvalidProbability(f64),
-}
-
-impl fmt::Display for GridError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            GridError::InvalidWidth(width) => write!(f, "Invalid width: {width}"),
-            GridError::InvalidHeight(height) => write!(f, "Invalid height: {height}"),
-            GridError::TooLarge => write!(f, "Grid dimensions too large"),
-            GridError::InvalidProbability(p) => write!(f, "Invalid Probability: {p}"),
-        }
-    }
-}
-
-impl std::error::Error for GridError {}
+use clap::Parser;
+use cli::Cli;
+use cli::Mode;
+use grid::Grid;
+use sim::{blinker, block, glider, random};
+use std::fmt::Write as _;
+use std::io;
+use std::io::Write;
+use std::thread;
+use std::time::Duration;
 
 struct Renderer<W: Write> {
     frame: String,

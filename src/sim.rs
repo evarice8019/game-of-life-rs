@@ -1,7 +1,12 @@
-use crate::GridError;
-use crate::grid::{CellState, Grid, validate_size};
-use rand::{RngExt, SeedableRng, rngs::StdRng};
-use std::{fmt, fs::File, io::Write, path::Path};
+use crate::cell::CellState;
+use crate::grid::{Grid, GridError, validate_size};
+use rand::RngExt;
+use rand::SeedableRng;
+use rand::rngs::StdRng;
+use std::fmt;
+use std::fs::File;
+use std::io::Write;
+use std::path::Path;
 
 #[derive(Clone, Debug)]
 enum LoadError {

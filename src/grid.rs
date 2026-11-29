@@ -1,14 +1,28 @@
-use crate::GridError;
-use std::{
-    fmt,
-    ops::{Index, IndexMut},
-};
+use crate::cell::CellState;
+use std::fmt;
+use std::ops::Index;
+use std::ops::IndexMut;
 
-#[derive(Debug, Hash, Clone, Copy, Eq, PartialEq)]
-pub enum CellState {
-    Alive,
-    Dead,
+#[derive(Clone, Debug)]
+pub enum GridError {
+    InvalidWidth(usize),
+    InvalidHeight(usize),
+    TooLarge,
+    InvalidProbability(f64),
 }
+
+impl fmt::Display for GridError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            GridError::InvalidWidth(width) => write!(f, "Invalid width: {width}"),
+            GridError::InvalidHeight(height) => write!(f, "Invalid height: {height}"),
+            GridError::TooLarge => write!(f, "Grid dimensions too large"),
+            GridError::InvalidProbability(p) => write!(f, "Invalid Probability: {p}"),
+        }
+    }
+}
+
+impl std::error::Error for GridError {}
 
 pub fn validate_size(
     actual_width: usize,
@@ -78,14 +92,6 @@ impl Grid {
         self.height
     }
 
-    fn next_state(curr_state: CellState, neighbours: usize) -> CellState {
-        match curr_state {
-            CellState::Alive if (2..=3).contains(&neighbours) => CellState::Alive,
-            CellState::Dead if neighbours == 3 => CellState::Alive,
-            _ => CellState::Dead,
-        }
-    }
-
     pub fn next_generation(&self, next: &mut Grid) {
         for j in 0..self.height {
             for i in 0..self.width {
@@ -109,7 +115,8 @@ impl Grid {
                         count += 1
                     }
                 }
-                next[(i, j)] = Grid::next_state(self[(i, j)], count);
+                let pos = (i, j);
+                next[pos] = self[pos].next_state(count);
             }
         }
     }
