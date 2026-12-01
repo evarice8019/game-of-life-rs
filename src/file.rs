@@ -1,4 +1,5 @@
 use crate::Grid;
+use color_eyre::Result;
 use std::fs::File;
 use std::io;
 use std::io::BufReader;
@@ -12,7 +13,7 @@ pub fn save_grid(grid: &Grid, path: &Path) -> io::Result<()> {
     writer.flush()
 }
 
-pub fn load_grid(path: &Path) -> Result<Grid, io::Error> {
+pub fn load_grid(path: &Path) -> Result<Grid> {
     let reader = BufReader::new(File::open(path)?);
     let grid = serde_json::from_reader(reader)?;
     Ok(grid)

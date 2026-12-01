@@ -7,6 +7,7 @@ mod grid;
 use clap::Parser;
 use cli::Cli;
 use cli::Mode;
+use color_eyre::Result;
 use engine::{Engine, blinker, block, glider, random};
 use grid::Grid;
 use std::fmt::Write as _;
@@ -42,7 +43,8 @@ impl<W: Write> Renderer<W> {
     }
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result<()> {
+    color_eyre::install()?;
     let args = Cli::parse();
 
     let grid = match args.mode {

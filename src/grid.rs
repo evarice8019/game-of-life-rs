@@ -1,6 +1,8 @@
 mod serialization;
 
 use crate::cell::CellState;
+use color_eyre::Result;
+use color_eyre::eyre::ensure;
 use serde::Deserialize;
 use serde::Serialize;
 use serialization::GridData;
@@ -15,7 +17,6 @@ pub enum GridError {
     InvalidRows(usize),
     InvalidCols(usize),
     TooLarge,
-    InvalidProbability(f64),
 }
 
 impl fmt::Display for GridError {
@@ -24,7 +25,6 @@ impl fmt::Display for GridError {
             GridError::InvalidRows(rows) => write!(f, "Invalid row count: {rows}"),
             GridError::InvalidCols(cols) => write!(f, "Invalid column count: {cols}"),
             GridError::TooLarge => write!(f, "Grid dimensions too large"),
-            GridError::InvalidProbability(p) => write!(f, "Invalid Probability: {p}"),
         }
     }
 }
@@ -36,14 +36,9 @@ pub fn validate_size(
     actual_cols: usize,
     min_rows: usize,
     min_cols: usize,
-) -> Result<(), GridError> {
-    if actual_rows < min_rows {
-        return Err(GridError::InvalidRows(actual_rows));
-    }
-
-    if actual_cols < min_cols {
-        return Err(GridError::InvalidCols(actual_cols));
-    }
+) -> Result<()> {
+    ensure!(actual_rows >= min_rows, GridError::InvalidRows(actual_rows));
+    ensure!(actual_cols >= min_cols, GridError::InvalidCols(actual_cols));
     Ok(())
 }
 
@@ -56,7 +51,7 @@ pub struct Grid {
 }
 
 impl Grid {
-    pub fn new(rows: usize, cols: usize) -> Result<Grid, GridError> {
+    pub fn new(rows: usize, cols: usize) -> Result<Grid> {
         validate_size(rows, cols, 1, 1)?;
 
         let size = rows

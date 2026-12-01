@@ -1,4 +1,5 @@
 use clap::Parser;
+use color_eyre::Result;
 use game_of_life::cli::Cli;
 use game_of_life::cli::Mode;
 use game_of_life::engine::{Engine, blinker, block, glider, random};
@@ -37,7 +38,7 @@ impl<W: Write> Renderer<W> {
     }
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result<()> {
     let args = Cli::parse();
 
     let grid = match args.mode {

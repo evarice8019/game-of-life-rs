@@ -1,7 +1,8 @@
 use crate::cell::CellState;
 use crate::grid::Grid;
-use crate::grid::GridError;
 use crate::grid::validate_size;
+use color_eyre::Result;
+use color_eyre::eyre::ensure;
 use rand::RngExt;
 use rand::SeedableRng;
 use rand::rngs::StdRng;
@@ -9,6 +10,21 @@ use std::fmt;
 use std::fs::File;
 use std::io::Write;
 use std::path::Path;
+
+#[derive(Clone, Debug)]
+pub enum EngineError {
+    InvalidProbability(f64),
+}
+
+impl fmt::Display for EngineError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            EngineError::InvalidProbability(p) => write!(f, "Invalid Probability: {p}"),
+        }
+    }
+}
+
+impl std::error::Error for EngineError {}
 
 pub struct Engine {
     grid: Grid,
@@ -81,17 +97,13 @@ impl fmt::Display for LoadError {
 
 impl std::error::Error for LoadError {}
 
-pub fn random(
-    rows: usize,
-    cols: usize,
-    probability: f64,
-    seed: Option<u64>,
-) -> Result<Grid, GridError> {
+pub fn random(rows: usize, cols: usize, probability: f64, seed: Option<u64>) -> Result<Grid> {
     validate_size(rows, cols, 1, 1)?;
 
-    if !probability.is_finite() || !(0.0..=1.0).contains(&probability) {
-        return Err(GridError::InvalidProbability(probability));
-    }
+    ensure!(
+        probability.is_finite() && (0.0..=1.0).contains(&probability),
+        EngineError::InvalidProbability(probability)
+    );
 
     let mut rng = match seed {
         Some(seed) => StdRng::seed_from_u64(seed),
@@ -109,7 +121,7 @@ pub fn random(
     Ok(grid)
 }
 
-pub fn block(rows: usize, cols: usize) -> Result<Grid, GridError> {
+pub fn block(rows: usize, cols: usize) -> Result<Grid> {
     validate_size(rows, cols, 2, 2)?;
 
     let mut grid = Grid::new(rows, cols)?;
@@ -125,7 +137,7 @@ pub fn block(rows: usize, cols: usize) -> Result<Grid, GridError> {
     Ok(grid)
 }
 
-pub fn blinker(rows: usize, cols: usize) -> Result<Grid, GridError> {
+pub fn blinker(rows: usize, cols: usize) -> Result<Grid> {
     validate_size(rows, cols, 3, 1)?;
 
     let x = rows / 2;
@@ -139,7 +151,7 @@ pub fn blinker(rows: usize, cols: usize) -> Result<Grid, GridError> {
     Ok(grid)
 }
 
-pub fn glider(width: usize, height: usize) -> Result<Grid, GridError> {
+pub fn glider(width: usize, height: usize) -> Result<Grid> {
     validate_size(width, height, 3, 3)?;
 
     let mid_x = width / 2;
@@ -156,7 +168,7 @@ pub fn glider(width: usize, height: usize) -> Result<Grid, GridError> {
 }
 
 #[allow(unused)]
-pub fn save(grid: &Grid, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
+pub fn save(grid: &Grid, path: &Path) -> Result<()> {
     let mut file = File::create(path)?;
 
     let (rows, cols) = (grid.rows(), grid.cols());
@@ -174,7 +186,7 @@ pub fn save(grid: &Grid, path: &Path) -> Result<(), Box<dyn std::error::Error>> 
 }
 
 #[allow(unused)]
-pub fn load(path: &Path) -> Result<Grid, Box<dyn std::error::Error>> {
+pub fn load(path: &Path) -> Result<Grid> {
     let contents = std::fs::read_to_string(path)?;
     let lines: Vec<&str> = contents.lines().collect();
 
@@ -320,7 +332,7 @@ mod tests {
     }
 
     #[test]
-    fn save_load() -> Result<(), Box<dyn std::error::Error>> {
+    fn save_load() -> Result<()> {
         let file = TempFile::new("save_load");
         let mut expected = Grid::new(3, 3).unwrap();
         expected[0][0] = CellState::Alive;
