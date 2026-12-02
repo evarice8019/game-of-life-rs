@@ -55,12 +55,15 @@ impl Engine {
                 if cell != CellState::Alive {
                     continue;
                 }
-                let col_begin = col.saturating_sub(1);
-                let col_end = (col + 1).min(cols - 1);
 
-                for r in row.saturating_sub(1)..=(row + 1).min(rows - 1) {
+                let row0 = row.saturating_sub(1);
+                let col0 = col.saturating_sub(1);
+                let row1 = (row + 1).min(rows - 1);
+                let col1 = (col + 1).min(cols - 1);
+
+                for r in row0..=row1 {
                     let start = r * cols;
-                    for n in &mut self.neighbours[start + col_begin..=start + col_end] {
+                    for n in &mut self.neighbours[start + col0..=start + col1] {
                         *n += 1;
                     }
                 }
