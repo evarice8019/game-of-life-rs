@@ -39,6 +39,7 @@ impl<W: Write> Renderer<W> {
 }
 
 fn main() -> Result<()> {
+    color_eyre::install()?;
     let args = Cli::parse();
 
     let grid = match args.mode {
