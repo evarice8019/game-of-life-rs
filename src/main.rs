@@ -13,14 +13,11 @@ use grid::Grid;
 use ratatui::DefaultTerminal;
 use ratatui::Frame;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind};
-use ratatui::layout::Constraint;
-use ratatui::layout::Layout;
 use ratatui::layout::Rect;
 use ratatui::style::Color;
 use ratatui::symbols::Marker;
 use ratatui::text::Line;
 use ratatui::widgets::Block;
-use ratatui::widgets::Paragraph;
 use ratatui::widgets::Widget;
 use ratatui::widgets::canvas;
 use ratatui::widgets::canvas::Canvas;
@@ -83,7 +80,8 @@ impl App {
 
     fn canvas(&self, rect: Rect) -> impl Widget + '_ {
         let title_bottom = Line::from(format!(
-            "Pause/Start: Enter | Grid: [{}, {}] | Block:[{}, {}] | Generation: {}",
+            "Pause/Start: Enter | Cycle Marker: . | Marker: {} | Grid: [{}, {}] | Block:[{}, {}] | Generation: {}",
+            self.marker,
             self.engine.grid().rows(),
             self.engine.grid().cols(),
             rect.width,
@@ -93,12 +91,15 @@ impl App {
         let block = Block::bordered().title_bottom(title_bottom);
         let inside = block.inner(rect);
 
-        let points: Vec<(f64, f64)> = self
+        let living_cells: Vec<(f64, f64)> = self
             .engine
             .grid()
             .live_cells()
             .map(|(x, y)| (f64::from(x), -f64::from(y)))
             .collect();
+
+        let x_bounds = Self::compute_bounds(self.camera_x, inside.width as u32);
+        let y_bounds = Self::compute_bounds(self.camera_y, inside.height as u32 * 2);
 
         let (rows, cols) = (
             self.engine.grid().rows() as i32,
@@ -119,18 +120,15 @@ impl App {
 
         Canvas::default()
             .block(block)
-            .x_bounds(Self::compute_bounds(self.camera_x, inside.width as u32))
-            .y_bounds(Self::compute_bounds(
-                self.camera_y,
-                inside.height as u32 * 2,
-            ))
+            .x_bounds(x_bounds)
+            .y_bounds(y_bounds)
             .marker(self.marker)
             .paint(move |ctx| {
                 ctx.draw(&rect);
                 // ctx.layer();
                 ctx.draw(&Points {
-                    coords: &points,
-                    color: Color::Red,
+                    coords: &living_cells,
+                    color: Color::White,
                 })
             })
     }
