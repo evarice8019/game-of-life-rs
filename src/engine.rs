@@ -29,21 +29,31 @@ impl std::error::Error for EngineError {}
 pub struct Engine {
     grid: Grid,
     neighbours: Vec<u8>,
+    generation: u64,
 }
 
 impl Engine {
     pub fn new(grid: Grid) -> Self {
         let neighbours = vec![0; grid.len()];
-        Engine { grid, neighbours }
+        Engine {
+            grid,
+            neighbours,
+            generation: 0,
+        }
     }
 
     pub fn grid(&self) -> &Grid {
         &self.grid
     }
 
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
     pub fn step(&mut self) {
         self.count_neighbours();
         self.apply_rules();
+        self.generation += 1;
     }
 
     pub fn count_neighbours(&mut self) {

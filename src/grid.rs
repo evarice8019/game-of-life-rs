@@ -81,6 +81,17 @@ impl Grid {
     pub fn flat_mut(&mut self) -> &mut [CellState] {
         &mut self.cells
     }
+
+    pub fn live_cells(&self) -> impl Iterator<Item = (i32, i32)> + '_ {
+        self.cells
+            .chunks_exact(self.cols)
+            .enumerate()
+            .flat_map(|(y, rows)| {
+                rows.iter().enumerate().filter_map(move |(x, cells)| {
+                    (*cells == CellState::Alive).then_some((x as i32, y as i32))
+                })
+            })
+    }
 }
 
 impl Index<usize> for Grid {
